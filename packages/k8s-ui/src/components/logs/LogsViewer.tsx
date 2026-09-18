@@ -60,7 +60,7 @@ export function LogsViewer({
   const { showError, showSuccess } = useToast()
 
   // Everything below belongs to this source. When it changes, all of it goes.
-  const source: LogSource = { container: selectedContainer, previous: showPrevious }
+  const source: LogSource = { namespace: _namespace, pod: podName, container: selectedContainer, previous: showPrevious }
   const sourceKey = logSourceKey(source)
   const sourceRef = useRef(source)
   sourceRef.current = source
@@ -71,7 +71,7 @@ export function LogsViewer({
   // it is also empty right after the reader hits Clear.
   const everReceivedRef = useRef(false)
   if (entries.length > 0) everReceivedRef.current = true
-  const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming } = useLogStream()
+  const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming, resetStream } = useLogStream()
 
   // Following and reading the previous run are mutually exclusive: a container
   // that already exited cannot be followed. Without this the auto-stream
@@ -86,7 +86,7 @@ export function LogsViewer({
 
   const loadLogs = useCallback(async () => {
     if (!selectedContainer) return
-    const askedFor: LogSource = { container: selectedContainer, previous: showPrevious }
+    const askedFor: LogSource = { namespace: _namespace, pod: podName, container: selectedContainer, previous: showPrevious }
     setIsLoading(true)
     setFetchError(null)
     setFetchErrorTone('failure')
@@ -108,7 +108,7 @@ export function LogsViewer({
     } finally {
       if (!isStaleAnswer(askedFor, sourceRef.current)) setIsLoading(false)
     }
-  }, [selectedContainer, tailLines, sinceSeconds, showPrevious, fetchLogs, set])
+  }, [_namespace, podName, selectedContainer, tailLines, sinceSeconds, showPrevious, fetchLogs, set])
 
   // When auto-streaming the stream supplies the initial tail, so the static
   // snapshot fetch is skipped to avoid a redundant request and a flash of
@@ -121,13 +121,13 @@ export function LogsViewer({
   // Switching run discards the run we left, in full. Leaving any of it behind
   // is what put one run's error, lines or notice over another's.
   useEffect(() => {
-    stopStreaming()
+    resetStream()
     clear()
     setFetchError(null)
     setFetchErrorTone('failure')
     everReceivedRef.current = false
     autoStartedForRef.current = null
-  }, [sourceKey, stopStreaming, clear])
+  }, [sourceKey, resetStream, clear])
 
   // If auto-stream turns off while a stream is open (e.g. the pod went
   // terminal), stop following so live appends don't race the snapshot.
@@ -233,7 +233,7 @@ export function LogsViewer({
       entries={entries}
       isLoading={isLoading || isConnecting}
       errorMessage={fetchError || bodyNotice}
-      errorTone={fetchError ? fetchErrorTone : 'failure'}
+      errorTone={fetchError ? fetchErrorTone : streamNotice.body?.tone === 'ended' ? 'state' : 'failure'}
       notice={bannerNotice}
       isStreaming={isStreaming}
       onStartStream={createStream && !showPrevious ? handleStartStreaming : undefined}

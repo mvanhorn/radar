@@ -14,14 +14,29 @@
  * rather than shown.
  */
 export interface LogSource {
+  /** Namespaced pod the container belongs to. Two pods can name a container
+   *  the same, so the container alone does not identify a source. */
+  namespace: string
+  pod: string
   container: string
   /** True while reading the run before the current one. */
   previous: boolean
 }
 
-/** Stable identity for a source. Compare these, never the object. */
+/**
+ * Stable identity for a source. Compare these, never the object.
+ *
+ * Joined with "/" because none of the parts can contain one: namespace, pod
+ * and container names are DNS labels, and the run is one of two literals. A
+ * separator the parts could contain would let two different sources collide.
+ */
 export function logSourceKey(source: LogSource): string {
-  return `${source.previous ? 'previous' : 'current'}${source.container}`
+  return [
+    source.previous ? 'previous' : 'current',
+    source.namespace,
+    source.pod,
+    source.container,
+  ].join('/')
 }
 
 export function sameLogSource(a: LogSource, b: LogSource): boolean {

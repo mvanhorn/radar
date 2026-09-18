@@ -78,7 +78,19 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
   // it is also empty right after the reader hits Clear.
   const everReceivedRef = useRef(false)
   if (entries.length > 0) everReceivedRef.current = true
-  const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming } = useLogStream()
+  const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming, resetStream } = useLogStream()
+
+  // Switching workload discards everything that described the one we left.
+  // Without this the previous workload's failure, lines and end notice sit
+  // over the new one's.
+  useEffect(() => {
+    resetStream()
+    clear()
+    setFetchError(null)
+    setFetchErrorTone('failure')
+    everReceivedRef.current = false
+  }, [name, resetStream, clear])
+
 
   const willAutoStream = autoStream && !!createStream
   // null sentinel so the initial selectedContainer ('' = all) still arms once.
@@ -161,6 +173,9 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
 
   const handleStartStreaming = useCallback(() => {
     if (!createStream) return
+    // A failure from the snapshot must not outlive it, or the stream delivers
+    // lines into a buffer the reader never sees.
+    setFetchError(null)
     // The stream replays the last N lines per pod (TailLines + Follow); clear
     // first so they don't duplicate lines already in the buffer (the snapshot on
     // the manual path, or an earlier stream on restart).
@@ -393,7 +408,7 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
       // The workload empty state says which pods are missing and how to get
       // them back. A stream-ended line says less, so it never takes its place.
       errorMessage={fetchError || (emptyMessage ? null : bodyNotice)}
-      errorTone={fetchError ? fetchErrorTone : 'failure'}
+      errorTone={fetchError ? fetchErrorTone : streamNotice.body?.tone === 'ended' ? 'state' : 'failure'}
       notice={bannerNotice}
       forceDark={forceDark}
     />

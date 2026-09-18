@@ -36,6 +36,21 @@ export function useLogStream() {
     // it ended. Only a fresh start clears it.
   }, [])
 
+  // Abandon the stream and everything said about it. Distinct from
+  // stopStreaming, which keeps the end notice because a terminal pod shuts the
+  // stream down through it and the reader still needs telling. Carrying that
+  // across a source switch would put one container's ending over another's
+  // output.
+  const resetStream = useCallback(() => {
+    eventSourceRef.current?.close()
+    eventSourceRef.current = null
+    endedRef.current = false
+    setIsStreaming(false)
+    setConnecting(false)
+    setStreamError(null)
+    setStreamEnded(null)
+  }, [])
+
   const startStreaming = useCallback((
     create: () => EventSource,
     handlers: LogStreamHandlers,
@@ -61,5 +76,5 @@ export function useLogStream() {
   // Cleanup on unmount
   useEffect(() => () => { eventSourceRef.current?.close() }, [])
 
-  return { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming }
+  return { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming, resetStream }
 }
