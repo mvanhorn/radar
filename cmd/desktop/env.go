@@ -36,24 +36,31 @@ var shellEnvVars = []string{
 // enrichEnv captures key environment variables from the user's login
 // shell so the desktop app can find CLI tools and config files that are
 // set in .zshrc/.bashrc but not available to macOS .app bundles or
-// Linux desktop applications.
+// Linux desktop applications. A nonempty captured PATH is kept as the
+// search prefix (otherwise the inherited PATH is kept); well-known SDK
+// directories that exist on disk are then appended so plugins missing
+// from the login shell remain resolvable.
 func enrichEnv() {
 	captured := getShellEnv(shellEnvVars)
 
-	if path, ok := captured["PATH"]; ok && path != "" {
+	source := "process env"
+	suffix := ""
+	if captured == nil {
+		suffix = " (shell detection failed)"
+	} else if path := captured["PATH"]; path != "" {
 		os.Setenv("PATH", path)
-		log.Printf("PATH enriched from login shell (%d entries)", len(strings.Split(path, ":")))
+		source = "login shell"
 	} else {
-		// Fallback: append common tool locations
-		current := os.Getenv("PATH")
-		extras := commonPaths()
-		if len(extras) > 0 {
-			os.Setenv("PATH", current+":"+strings.Join(extras, ":"))
-			log.Printf("PATH enriched with %d common paths (shell detection failed)", len(extras))
-		} else {
-			log.Printf("PATH enrichment: no additional paths found; auth plugins like gke-gcloud-auth-plugin may not be found")
-		}
+		suffix = " (login shell PATH empty)"
 	}
+
+	extras := commonPaths()
+	base := os.Getenv("PATH")
+	if len(extras) > 0 {
+		os.Setenv("PATH", joinPATH(base, extras))
+	}
+	log.Printf("PATH enriched from %s (%d entries) + %d common path(s)%s",
+		source, len(filepath.SplitList(base)), len(extras), suffix)
 
 	// Apply non-PATH vars that were found in the shell but not in our env
 	for _, key := range shellEnvVars {
@@ -190,7 +197,8 @@ func commonPaths() []string {
 		"/usr/local/bin",
 		"/usr/local/share/google-cloud-sdk/bin", // Homebrew gcloud (Intel)
 		"/usr/local/go/bin",
-		"/snap/bin", // Snap packages on Linux (kubectl, gcloud, aws-cli)
+		"/snap/bin",                     // Snap packages on Linux (kubectl, gcloud, aws-cli)
+		"/usr/lib/google-cloud-sdk/bin", // Debian/Ubuntu google-cloud-cli
 	}
 
 	if home != "" {
@@ -202,10 +210,14 @@ func commonPaths() []string {
 		)
 	}
 
+	inPATH := make(map[string]struct{})
+	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+		inPATH[entry] = struct{}{}
+	}
+
 	var existing []string
-	current := os.Getenv("PATH")
 	for _, p := range candidates {
-		if strings.Contains(current, p) {
+		if _, ok := inPATH[p]; ok {
 			continue
 		}
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
@@ -213,4 +225,18 @@ func commonPaths() []string {
 		}
 	}
 	return existing
+}
+
+// joinPATH appends extras to base using the OS path-list separator without
+// inserting an empty entry when base is empty (a leading separator would
+// search the current directory).
+func joinPATH(base string, extras []string) string {
+	if len(extras) == 0 {
+		return base
+	}
+	extra := strings.Join(extras, string(os.PathListSeparator))
+	if base == "" {
+		return extra
+	}
+	return base + string(os.PathListSeparator) + extra
 }
