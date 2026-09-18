@@ -82,3 +82,15 @@ describe('end reasons that came from the workload stream', () => {
     })
   })
 })
+
+describe('what the headline claims about lines', () => {
+  it('does not claim nothing arrived when the reader cleared what did', () => {
+    // The buffer is empty after Clear too, so it cannot stand in for "no line
+    // ever arrived". Passing that fact separately is the point.
+    expect(streamNoticeHeadline('ended', true)).not.toContain('before any lines arrived')
+  })
+
+  it('still says so when the stream genuinely delivered nothing', () => {
+    expect(streamNoticeHeadline('ended', false)).toBe('Stream ended before any lines arrived.')
+  })
+})

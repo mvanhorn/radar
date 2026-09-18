@@ -67,6 +67,10 @@ export function LogsViewer({
 
   const { tailLines, sinceSeconds } = parseLogRange(logRange)
   const { entries, append, set, clear } = useLogBuffer()
+  // Whether this source ever delivered a line. The buffer cannot answer that:
+  // it is also empty right after the reader hits Clear.
+  const everReceivedRef = useRef(false)
+  if (entries.length > 0) everReceivedRef.current = true
   const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming } = useLogStream()
 
   // Following and reading the previous run are mutually exclusive: a container
@@ -121,6 +125,7 @@ export function LogsViewer({
     clear()
     setFetchError(null)
     setFetchErrorTone('failure')
+    everReceivedRef.current = false
     autoStartedForRef.current = null
   }, [sourceKey, stopStreaming, clear])
 
@@ -213,7 +218,7 @@ export function LogsViewer({
     ? { body: null, banner: null }
     : placeStreamNotice(streamError, streamEnded, entries.length > 0)
   const bodyNotice = streamNotice.body
-    ? [streamNoticeHeadline(streamNotice.body.tone, false), streamNotice.body.detail].filter(Boolean).join(' ')
+    ? [streamNoticeHeadline(streamNotice.body.tone, everReceivedRef.current), streamNotice.body.detail].filter(Boolean).join(' ')
     : null
   const bannerNotice = streamNotice.banner
     ? {

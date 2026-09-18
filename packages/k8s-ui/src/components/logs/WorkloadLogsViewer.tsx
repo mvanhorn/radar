@@ -74,6 +74,10 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
 
   const { tailLines, sinceSeconds } = parseLogRange(logRange)
   const { entries, append, set, clear } = useLogBuffer()
+  // Whether this source ever delivered a line. The buffer cannot answer that:
+  // it is also empty right after the reader hits Clear.
+  const everReceivedRef = useRef(false)
+  if (entries.length > 0) everReceivedRef.current = true
   const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming } = useLogStream()
 
   const willAutoStream = autoStream && !!createStream
@@ -361,7 +365,7 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
 
   const streamNotice = placeStreamNotice(streamError, streamEnded, entries.length > 0)
   const bodyNotice = streamNotice.body
-    ? [streamNoticeHeadline(streamNotice.body.tone, false), streamNotice.body.detail].filter(Boolean).join(' ')
+    ? [streamNoticeHeadline(streamNotice.body.tone, everReceivedRef.current), streamNotice.body.detail].filter(Boolean).join(' ')
     : null
   const bannerNotice = streamNotice.banner
     ? {
@@ -386,7 +390,9 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
       showPodName
       emptyMessage={emptyMessage || (pods.length === 0 ? 'No pods found' : 'No logs available')}
       emptyCommand={emptyCommand}
-      errorMessage={fetchError || bodyNotice}
+      // The workload empty state says which pods are missing and how to get
+      // them back. A stream-ended line says less, so it never takes its place.
+      errorMessage={fetchError || (emptyMessage ? null : bodyNotice)}
       errorTone={fetchError ? fetchErrorTone : 'failure'}
       notice={bannerNotice}
       forceDark={forceDark}
