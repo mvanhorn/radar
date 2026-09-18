@@ -78,7 +78,13 @@ func (s *Server) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 		// Fetch logs for specific container
 		logContent, err := s.fetchContainerLogs(r.Context(), client, namespace, podName, container, tailLines, previous, sinceSeconds)
 		if errors.Is(err, ErrLogsUnavailable) {
-			s.writeError(w, http.StatusGone, ErrLogsUnavailable.Error())
+			s.writeError(w, http.StatusNotFound, ErrLogsUnavailable.Error())
+			return
+		}
+		// A container that has not restarted has no earlier run to show. That
+		// is an ordinary answer about the pod, not a fault in Radar.
+		if previous && isNoPreviousContainer(err) {
+			s.writeError(w, http.StatusNotFound, "this container has not restarted, so there is no earlier run to show")
 			return
 		}
 		if err != nil {
@@ -253,10 +259,11 @@ func (s *Server) fetchContainerLogs(ctx context.Context, client kubernetes.Inter
 	return string(content), nil
 }
 
-// ErrLogsUnavailable means the container ran but the kubelet no longer holds
-// its output. Distinct from "no logs yet" and from a failure to reach the
-// cluster: nothing the caller does will produce these lines.
-var ErrLogsUnavailable = errors.New("the container's log file is no longer on the node")
+// ErrLogsUnavailable means the node did not hand back a container's earlier
+// output. Usually the kubelet has already collected the log file, but the same
+// answer comes back when the container runtime is briefly unreachable, so this
+// deliberately does not claim the lines are gone for good.
+var ErrLogsUnavailable = errors.New("the node did not return this container's earlier logs")
 
 // isLogsUnavailableNotice recognises the kubelet's own apology for a log file
 // it has already collected. The apiserver returns it with a 200 and it is the
@@ -265,6 +272,13 @@ var ErrLogsUnavailable = errors.New("the container's log file is no longer on th
 // which carries a container id.
 //
 // Ref: kubelet returns "unable to retrieve container logs for <containerID>".
+// isNoPreviousContainer matches the apiserver's answer when --previous is asked
+// for a container that never restarted. It arrives as a 400, which would
+// otherwise surface as a Radar failure.
+func isNoPreviousContainer(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "previous terminated container")
+}
+
 func isLogsUnavailableNotice(body string) bool {
 	return strings.HasPrefix(strings.TrimSpace(body), "unable to retrieve container logs for")
 }

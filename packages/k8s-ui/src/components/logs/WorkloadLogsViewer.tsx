@@ -364,7 +364,11 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
     ? [streamNoticeHeadline(streamNotice.body.tone, false), streamNotice.body.detail].filter(Boolean).join(' ')
     : null
   const bannerNotice = streamNotice.banner
-    ? { headline: streamNoticeHeadline(streamNotice.banner.tone, true), detail: streamNotice.banner.detail }
+    ? {
+        headline: streamNoticeHeadline(streamNotice.banner.tone, true),
+        detail: streamNotice.banner.detail,
+        tone: streamNotice.banner.tone === 'ended' ? ('state' as const) : ('failure' as const),
+      }
     : null
 
   return (

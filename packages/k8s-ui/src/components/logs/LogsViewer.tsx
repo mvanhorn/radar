@@ -116,6 +116,10 @@ export function LogsViewer({
 
   const handleStartStreaming = useCallback(() => {
     if (!createStream) return
+    // A failure from the run we just left must not outlive it. Without this the
+    // stream delivers lines into a buffer the reader never sees, because the
+    // old fetch error is still holding the body.
+    setFetchError(null)
     // The stream replays the last N lines (TailLines + Follow); clear first so
     // they don't duplicate lines already in the buffer (the snapshot on the
     // manual path, or an earlier stream on restart).
@@ -194,7 +198,11 @@ export function LogsViewer({
     ? [streamNoticeHeadline(streamNotice.body.tone, false), streamNotice.body.detail].filter(Boolean).join(' ')
     : null
   const bannerNotice = streamNotice.banner
-    ? { headline: streamNoticeHeadline(streamNotice.banner.tone, true), detail: streamNotice.banner.detail }
+    ? {
+        headline: streamNoticeHeadline(streamNotice.banner.tone, true),
+        detail: streamNotice.banner.detail,
+        tone: streamNotice.banner.tone === 'ended' ? ('state' as const) : ('failure' as const),
+      }
     : null
 
   return (
@@ -205,7 +213,7 @@ export function LogsViewer({
       errorTone={fetchError ? fetchErrorTone : 'failure'}
       notice={bannerNotice}
       isStreaming={isStreaming}
-      onStartStream={createStream ? handleStartStreaming : undefined}
+      onStartStream={createStream && !showPrevious ? handleStartStreaming : undefined}
       onStopStream={handleStopStreaming}
       onRefresh={loadLogs}
       onDownload={downloadLogs}
