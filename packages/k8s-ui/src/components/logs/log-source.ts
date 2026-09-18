@@ -1,17 +1,11 @@
 /**
  * Identifies which run the viewer is showing.
  *
- * The lines, the failure and the end notice are three separate pieces of state
- * that all describe one thing: a container, and whether we are reading the run
- * that is alive or the one before it. Nothing recorded which, so switching
- * between them left one run's state sitting over another's. Every symptom of
- * that had to be chased separately: the wrong run's lines on screen, a finished
- * fetch's error hiding live output, a notice about a stream that had already
- * been replaced.
- *
- * Keying all of it to a source turns those into one rule. State belongs to the
- * source it came from, and a late answer from a source we have left is dropped
- * rather than shown.
+ * The lines, the failure and the end notice all describe one thing: a
+ * container of a pod, and whether the run being read is the live one or the
+ * one before it. Keying them to that identity is what lets the viewer drop
+ * anything belonging to a run the reader has left, rather than letting it sit
+ * over the run they are on.
  */
 export interface LogSource {
   /** Namespaced pod the container belongs to. Two pods can name a container

@@ -152,7 +152,7 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
       console.error('Failed to fetch workload logs:', err)
       // 404/410 mean the cluster has nothing to give, not that Radar broke.
       const status = (err as { status?: number } | null)?.status
-      setFetchErrorTone(status === 404 || status === 410 ? 'state' : 'failure')
+      setFetchErrorTone(status === 404 || status === 410 || status === 503 ? 'state' : 'failure')
       setFetchError(err instanceof Error ? err.message : 'Failed to fetch logs')
     } finally {
       setIsLoading(false)

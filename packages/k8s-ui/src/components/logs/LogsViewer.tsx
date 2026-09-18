@@ -70,6 +70,9 @@ export function LogsViewer({
   // Whether this source ever delivered a line. The buffer cannot answer that:
   // it is also empty right after the reader hits Clear.
   const everReceivedRef = useRef(false)
+  // Bumped by every load and by a source switch; an answer whose number is no
+  // longer current has been superseded.
+  const loadGenRef = useRef(0)
   if (entries.length > 0) everReceivedRef.current = true
   const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming, resetStream } = useLogStream()
 
@@ -87,28 +90,50 @@ export function LogsViewer({
   const loadLogs = useCallback(async () => {
     if (!selectedContainer) return
     const askedFor: LogSource = { namespace: _namespace, pod: podName, container: selectedContainer, previous: showPrevious }
+    // Two requests for one source are equally current by source alone, so a
+    // range change or refresh while one is in flight could let the older
+    // answer land last and win.
+    const gen = ++loadGenRef.current
+    const superseded = () => gen !== loadGenRef.current || isStaleAnswer(askedFor, sourceRef.current)
     setIsLoading(true)
     setFetchError(null)
     setFetchErrorTone('failure')
     try {
       const data = await fetchLogs({ container: selectedContainer, tailLines, sinceSeconds, previous: showPrevious })
-      if (isStaleAnswer(askedFor, sourceRef.current)) return
+      if (superseded()) return
       const logText = data[selectedContainer] ?? Object.values(data)[0] ?? ''
       set(logText.split('\n').filter(Boolean).map(line => {
         const { timestamp, content } = parseLogLine(line)
         return { timestamp, content, container: selectedContainer }
       }))
     } catch (err) {
-      if (isStaleAnswer(askedFor, sourceRef.current)) return
+      if (superseded()) return
       console.error('Failed to fetch logs:', err)
       // 404/410 mean the cluster has nothing to give, not that Radar broke.
       const status = (err as { status?: number } | null)?.status
-      setFetchErrorTone(status === 404 || status === 410 ? 'state' : 'failure')
+      setFetchErrorTone(status === 404 || status === 410 || status === 503 ? 'state' : 'failure')
       setFetchError(err instanceof Error ? err.message : 'Failed to fetch logs')
     } finally {
-      if (!isStaleAnswer(askedFor, sourceRef.current)) setIsLoading(false)
+      if (!superseded()) setIsLoading(false)
     }
   }, [_namespace, podName, selectedContainer, tailLines, sinceSeconds, showPrevious, fetchLogs, set])
+
+  // Switching run discards the run we left, in full. Leaving any of it behind
+  // is what put one run's error, lines or notice over another's.
+  //
+  // Declared before the effect that loads, because effects run in order and
+  // this one must not undo the load that follows it. Clearing the flag after
+  // that load has set it means the spinner never appears at all.
+  useEffect(() => {
+    loadGenRef.current++
+    resetStream()
+    clear()
+    setIsLoading(false)
+    setFetchError(null)
+    setFetchErrorTone('failure')
+    everReceivedRef.current = false
+    autoStartedForRef.current = null
+  }, [sourceKey, resetStream, clear])
 
   // When auto-streaming the stream supplies the initial tail, so the static
   // snapshot fetch is skipped to avoid a redundant request and a flash of
@@ -118,20 +143,6 @@ export function LogsViewer({
   useEffect(() => {
     if (!willAutoStream || userStoppedRef.current) loadLogs()
   }, [loadLogs, willAutoStream])
-  // Switching run discards the run we left, in full. Leaving any of it behind
-  // is what put one run's error, lines or notice over another's.
-  useEffect(() => {
-    resetStream()
-    clear()
-    // The fetch in flight for the source we left will not clear this, by
-    // design, so the reset owns it. Without this a source that auto-streams
-    // never runs loadLogs and the spinner sits over the real answer.
-    setIsLoading(false)
-    setFetchError(null)
-    setFetchErrorTone('failure')
-    everReceivedRef.current = false
-    autoStartedForRef.current = null
-  }, [sourceKey, resetStream, clear])
 
   // If auto-stream turns off while a stream is open (e.g. the pod went
   // terminal), stop following so live appends don't race the snapshot.

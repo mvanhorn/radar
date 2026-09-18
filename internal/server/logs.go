@@ -78,7 +78,10 @@ func (s *Server) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 		// Fetch logs for specific container
 		logContent, err := s.fetchContainerLogs(r.Context(), client, namespace, podName, container, tailLines, previous, sinceSeconds)
 		if errors.Is(err, ErrLogsUnavailable) {
-			s.writeError(w, http.StatusNotFound, ErrLogsUnavailable.Error())
+			// Not 404: absence is not established. The same answer comes back
+			// when the container runtime is briefly unreachable, so this says
+			// retryable rather than gone.
+			s.writeError(w, http.StatusServiceUnavailable, ErrLogsUnavailable.Error())
 			return
 		}
 		// A container that has not restarted has no earlier run to show. That

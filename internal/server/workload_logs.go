@@ -543,6 +543,12 @@ func streamPodLogs(ctx context.Context, client kubernetes.Interface, namespace, 
 			return
 		default:
 			line, err := reader.ReadString('\n')
+			if isLogsUnavailableNotice(line) {
+				// The node's own sentence, not this pod's output. Forwarding
+				// it would put it among real lines from sibling pods with this
+				// pod's name attached.
+				return
+			}
 			if err != nil {
 				if err == io.EOF || ctx.Err() != nil {
 					return
