@@ -86,10 +86,16 @@ export function WorkloadLogsViewer({ name, fetchAll, createStream, overrideDownl
   useEffect(() => {
     resetStream()
     clear()
+    setIsLoading(false)
     setFetchError(null)
     setFetchErrorTone('failure')
+    // The empty copy names which pods are missing for one workload, and the
+    // body prefers it over a stream notice. Leaving it behind lets the old
+    // workload's copy hide the new one's state.
+    setEmptyMessage(null)
+    setEmptyCommand(null)
     everReceivedRef.current = false
-  }, [name, resetStream, clear])
+  }, [name, selectedContainer, resetStream, clear])
 
 
   const willAutoStream = autoStream && !!createStream

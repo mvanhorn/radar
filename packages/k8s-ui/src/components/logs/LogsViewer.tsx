@@ -123,6 +123,10 @@ export function LogsViewer({
   useEffect(() => {
     resetStream()
     clear()
+    // The fetch in flight for the source we left will not clear this, by
+    // design, so the reset owns it. Without this a source that auto-streams
+    // never runs loadLogs and the spinner sits over the real answer.
+    setIsLoading(false)
     setFetchError(null)
     setFetchErrorTone('failure')
     everReceivedRef.current = false

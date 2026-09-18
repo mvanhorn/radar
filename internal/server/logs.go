@@ -200,8 +200,11 @@ func (s *Server) handlePodLogsStream(w http.ResponseWriter, r *http.Request) {
 			line, err := reader.ReadString('\n')
 			if isLogsUnavailableNotice(line) {
 				// Not a log line. The node is telling us it has nothing, and
-				// the reader must not see it styled as workload output.
-				sendSSEError(w, flusher, ErrLogsUnavailable.Error())
+				// the reader must not see it styled as workload output. Sent
+				// as an end rather than an error so it reads the same as the
+				// snapshot path: the cluster has nothing to give, which is not
+				// a fault worth painting red.
+				sendSSEEvent(w, flusher, "end", map[string]string{"reason": ErrLogsUnavailable.Error()})
 				return
 			}
 			if err != nil {
