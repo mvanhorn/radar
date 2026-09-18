@@ -5,6 +5,7 @@ import { useLogBuffer } from './useLogBuffer'
 import { useLogStream } from './useLogStream'
 import { ContainerSelect, LogRangeSelect } from './LogToolbarSelects'
 import { LogCore } from './LogCore'
+import { isStaleAnswer, logSourceKey, type LogSource } from './log-source'
 import { placeStreamNotice, streamNoticeHeadline } from './stream-notice'
 import type { LogExportPayload } from '../../utils/log-export'
 import type { LogPalette } from './log-palette'
@@ -58,6 +59,12 @@ export function LogsViewer({
   const [showPrevious, setShowPrevious] = useState(false)
   const { showError, showSuccess } = useToast()
 
+  // Everything below belongs to this source. When it changes, all of it goes.
+  const source: LogSource = { container: selectedContainer, previous: showPrevious }
+  const sourceKey = logSourceKey(source)
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+
   const { tailLines, sinceSeconds } = parseLogRange(logRange)
   const { entries, append, set, clear } = useLogBuffer()
   const { isStreaming, streamError, streamEnded, connecting, startStreaming, stopStreaming } = useLogStream()
@@ -75,24 +82,27 @@ export function LogsViewer({
 
   const loadLogs = useCallback(async () => {
     if (!selectedContainer) return
+    const askedFor: LogSource = { container: selectedContainer, previous: showPrevious }
     setIsLoading(true)
     setFetchError(null)
     setFetchErrorTone('failure')
     try {
       const data = await fetchLogs({ container: selectedContainer, tailLines, sinceSeconds, previous: showPrevious })
+      if (isStaleAnswer(askedFor, sourceRef.current)) return
       const logText = data[selectedContainer] ?? Object.values(data)[0] ?? ''
       set(logText.split('\n').filter(Boolean).map(line => {
         const { timestamp, content } = parseLogLine(line)
         return { timestamp, content, container: selectedContainer }
       }))
     } catch (err) {
+      if (isStaleAnswer(askedFor, sourceRef.current)) return
       console.error('Failed to fetch logs:', err)
       // 404/410 mean the cluster has nothing to give, not that Radar broke.
       const status = (err as { status?: number } | null)?.status
       setFetchErrorTone(status === 404 || status === 410 ? 'state' : 'failure')
       setFetchError(err instanceof Error ? err.message : 'Failed to fetch logs')
     } finally {
-      setIsLoading(false)
+      if (!isStaleAnswer(askedFor, sourceRef.current)) setIsLoading(false)
     }
   }, [selectedContainer, tailLines, sinceSeconds, showPrevious, fetchLogs, set])
 
@@ -104,7 +114,15 @@ export function LogsViewer({
   useEffect(() => {
     if (!willAutoStream || userStoppedRef.current) loadLogs()
   }, [loadLogs, willAutoStream])
-  useEffect(() => { stopStreaming() }, [selectedContainer, stopStreaming])
+  // Switching run discards the run we left, in full. Leaving any of it behind
+  // is what put one run's error, lines or notice over another's.
+  useEffect(() => {
+    stopStreaming()
+    clear()
+    setFetchError(null)
+    setFetchErrorTone('failure')
+    autoStartedForRef.current = null
+  }, [sourceKey, stopStreaming, clear])
 
   // If auto-stream turns off while a stream is open (e.g. the pod went
   // terminal), stop following so live appends don't race the snapshot.

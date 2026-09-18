@@ -198,6 +198,12 @@ func (s *Server) handlePodLogsStream(w http.ResponseWriter, r *http.Request) {
 			return
 		default:
 			line, err := reader.ReadString('\n')
+			if isLogsUnavailableNotice(line) {
+				// Not a log line. The node is telling us it has nothing, and
+				// the reader must not see it styled as workload output.
+				sendSSEError(w, flusher, ErrLogsUnavailable.Error())
+				return
+			}
 			if err != nil {
 				if err == io.EOF {
 					// Stream ended (pod terminated or container finished)

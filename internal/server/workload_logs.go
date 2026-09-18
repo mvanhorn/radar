@@ -1386,6 +1386,13 @@ func fetchPodContainerLogs(ctx context.Context, client kubernetes.Interface, nam
 		log.Printf("[workload-logs] Failed to read logs for %s/%s: %v", podName, containerName, err)
 		return nil
 	}
+	// The node answers with its own sentence when it no longer holds the log
+	// file. Emitting it here would attribute it to the pod, as one line of
+	// output among real ones from its siblings.
+	if isLogsUnavailableNotice(string(content)) {
+		log.Printf("[workload-logs] Node returned no logs for %s/%s", podName, containerName)
+		return nil
+	}
 
 	lines := strings.Split(string(content), "\n")
 	entries := make([]workloadLogEntry, 0, len(lines))
